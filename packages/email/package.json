@@ -1,0 +1,27 @@
+{
+	"name": "@bjornpagen/email",
+	"private": true,
+	"description": "The one look of every React Email this owner's apps send: the theme, the components templates compose, and the render that makes an email's html and plain-text parts.",
+	"type": "module",
+	"sideEffects": false,
+	"imports": {
+		"#*": "./src/*"
+	},
+	"exports": {
+		"./theme": "./src/theme.ts",
+		"./components": "./src/components.tsx",
+		"./render": "./src/render.ts"
+	},
+	"scripts": {
+		"typecheck": "tsc --noEmit"
+	},
+	"dependencies": {
+		"@react-email/components": "catalog:",
+		"@react-email/render": "catalog:",
+		"react": "catalog:"
+	},
+	"devDependencies": {
+		"@types/react": "catalog:",
+		"typescript": "catalog:"
+	}
+}

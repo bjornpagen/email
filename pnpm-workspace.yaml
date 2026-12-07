@@ -1,0 +1,14 @@
+packages:
+  - packages/*
+saveExact: true
+engineStrict: true
+minimumReleaseAge: 1440
+catalogMode: strict
+# Every external dependency's one version. A repository that vendors this one names the same packages in its own
+# catalog, and its own versions win there.
+catalog:
+  "@react-email/components": 1.0.12
+  "@react-email/render": 2.3.1
+  "@types/react": 19.3.3
+  react: 19.3.1
+  typescript: 6.0.2

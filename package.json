@@ -1,0 +1,16 @@
+{
+	"name": "email",
+	"private": true,
+	"type": "module",
+	"packageManager": "pnpm@12.21.0",
+	"devEngines": {
+		"runtime": {
+			"name": "node",
+			"version": ">=26",
+			"onFail": "error"
+		}
+	},
+	"scripts": {
+		"typecheck": "pnpm --filter @bjornpagen/email typecheck"
+	}
+}

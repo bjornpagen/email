@@ -16,11 +16,12 @@ import { columnWidth, dark, font, light, type Palette, radius, size, space, type
 /**
  * The dark scheme as one stylesheet over the components' class names. Every component also carries its light look
  * inline, which a client that strips `<style>` (Gmail's web client, at times) still shows; `!important` lets the
- * media query win over those inline styles where the client honors it.
+ * media query win over those inline styles where the client honors it. React Email's `Body` copies its style onto the
+ * cell of a table it wraps the content in, a cell with no class, so the page's rule names that cell by its place.
  */
 const schemeCss = (palette: Palette) => `
 @media (prefers-color-scheme: dark) {
-.bp-body, .bp-page { background-color: ${palette.page} !important; color: ${palette.text} !important; }
+.bp-body, .bp-body > table > tbody > tr > td, .bp-page { background-color: ${palette.page} !important; color: ${palette.text} !important; }
 .bp-text { color: ${palette.text} !important; }
 .bp-muted { color: ${palette.muted} !important; }
 .bp-rule { border-color: ${palette.rule} !important; }

@@ -14,7 +14,9 @@ An app vendors this repository as a git submodule at `vendor/email`, lists `vend
 - `@bjornpagen/email/theme`: the palette (light and dark), the type stacks, the sizes, the spacing and the tones.
 - `@bjornpagen/email/components`: `Email` (the frame: color-scheme hints, the dark stylesheet, the preview line, the
   column), `Header`, `Section` (plain, alert, notice or success), `Card`, `Paragraph`, `Strong`, `Note`, `Mono`,
-  `DataTable`, `Button`, `Divider` and `Footer`.
+  `DataTable`, `Button`, `Divider` and `Footer`; `controls`, the classes of the controls an email draws from plain
+  elements its mechanism needs (a choice, the action, a field, a framed image, a link, a muted run, a finished line, a
+  box), whose stylesheet `Email` always carries; and `picked(selector)`, the rules that draw a choice as picked.
 - `@bjornpagen/email/render`: `renderEmail`, an email's html and its plain-text part, tables laid out as columns.
 
 The package exports raw TypeScript and TSX. Node's type stripping runs no JSX, so an app bundles its templates

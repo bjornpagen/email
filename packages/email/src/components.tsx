@@ -32,6 +32,43 @@ const schemeCss = (palette: Palette) => `
 .bp-success { background-color: ${palette.successWash} !important; border-color: ${palette.success} !important; }
 }`
 
+/**
+ * The classes of the controls an email draws from plain elements rather than components: a choice to tap (a label, a
+ * link or a button), the same choice set off as the action, a text field, a framed image, an inline link, a muted run of
+ * text, a finished line and a box to press. An email whose mechanism needs the element itself (a label tied to a
+ * hidden radio, a form's input) names one of these on it and adds no look of its own.
+ */
+export const controls = {
+	choice: "bp-choice",
+	action: "bp-action",
+	field: "bp-field",
+	frame: "bp-frame",
+	link: "bp-link",
+	muted: "bp-muted",
+	done: "bp-done",
+	box: "bp-box"
+} as const
+
+const controlsCss = (palette: Palette) =>
+	`.bp-choice{display:inline-block;margin:0 ${space.sm} ${space.sm} 0;padding:${space.md} ${space.lg};border:1px solid ${palette.rule};border-radius:${radius};background-color:${palette.page};color:${palette.text};font-family:${font.sans};font-size:${size.body};font-weight:600;text-align:center;text-decoration:none;cursor:pointer}` +
+	`.bp-action{background-color:${palette.link};border-color:${palette.link};color:${palette.linkText}}` +
+	`.bp-field{padding:${space.sm};border:1px solid ${palette.rule};border-radius:${radius};background-color:${palette.page};color:${palette.text};font-family:${font.sans};font-size:${size.field};box-sizing:border-box}` +
+	`.bp-frame{display:block;margin:${space.xs} 0;border-radius:${radius}}` +
+	`.bp-link{color:${palette.link};font-weight:600}` +
+	`.bp-muted{color:${palette.muted}}` +
+	`.bp-done{color:${palette.success};font-weight:600}` +
+	`.bp-box{padding:${space.lg};border:1px solid ${palette.rule};border-radius:${radius};background-color:${palette.surface};text-align:center}`
+
+const pickedDeclarations = (palette: Palette) =>
+	`{background-color:${palette.link} !important;border-color:${palette.link} !important;color:${palette.linkText} !important}`
+
+/**
+ * The rules that draw a choice as picked, in light and dark, for the selector an email's mechanism picks it by (a
+ * label after a checked radio, say): the action's colors.
+ */
+export const picked = (selector: string) =>
+	`${selector}${pickedDeclarations(light)}@media (prefers-color-scheme: dark){${selector}${pickedDeclarations(dark)}}`
+
 const bodyStyle: CSSProperties = {
 	margin: "0",
 	padding: "0",
@@ -81,17 +118,22 @@ const tones: Readonly<Record<Tone, Readonly<{ style: CSSProperties; className: s
 }
 
 /**
- * The frame of every email: the language, the color-scheme hints and the dark stylesheet, the preview line a client
- * shows beside the subject, and the content column. `head` carries what a template adds to `<head>` beyond that
- * (null for nothing).
+ * The frame of every email: the language, the viewport and color-scheme hints, the controls' stylesheet and the dark
+ * one, the preview line a client shows beside the subject, and the content column. `head` carries what a template adds
+ * to `<head>` beyond that (null for nothing).
  */
 export function Email(props: Readonly<{ preview: string; head: ReactNode; children: ReactNode }>) {
 	return (
 		<Html lang="en">
 			<Head>
+				<meta name="viewport" content="width=device-width,initial-scale=1" />
 				<meta name="color-scheme" content="light dark" />
 				<meta name="supported-color-schemes" content="light dark" />
-				<style dangerouslySetInnerHTML={{ __html: schemeCss(dark) }} />
+				<style
+					dangerouslySetInnerHTML={{
+						__html: `${controlsCss(light)}@media (prefers-color-scheme: dark){${controlsCss(dark)}}${schemeCss(dark)}`
+					}}
+				/>
 				{props.head}
 			</Head>
 			<Preview>{props.preview}</Preview>

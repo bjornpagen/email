@@ -60,13 +60,17 @@ export const font = {
 	mono: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
 } as const
 
-/** Type sizes and the body's line height. */
+/**
+ * Type sizes and the body's line height. A field's text is 16px: iOS zooms the page into any input whose text is
+ * smaller when it takes focus.
+ */
 export const size = {
 	title: "22px",
 	heading: "17px",
 	body: "15px",
 	small: "13px",
 	tiny: "12px",
+	field: "16px",
 	lineHeight: "1.5"
 } as const
 

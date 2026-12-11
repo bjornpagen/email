@@ -3,12 +3,16 @@ packages:
 saveExact: true
 engineStrict: true
 minimumReleaseAge: 1440
+minimumReleaseAgeExclude:
+  - effect
+  - "@effect/*"
 catalogMode: strict
 # Every external dependency's one version. A repository that vendors this one names the same packages in its own
 # catalog, and its own versions win there.
 catalog:
   "@react-email/components": 1.0.12
   "@react-email/render": 2.3.1
-  "@types/react": 19.3.3
+  "@types/react": ">=19.3.3"
+  effect: 4.1.7
   react: 19.3.1
-  typescript: 6.0.2
+  typescript: ">=7.1.1-rc"

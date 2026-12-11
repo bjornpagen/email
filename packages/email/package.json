@@ -10,7 +10,9 @@
 	"exports": {
 		"./theme": "./src/theme.ts",
 		"./components": "./src/components.tsx",
-		"./render": "./src/render.ts"
+		"./render": "./src/render.ts",
+		"./gmail": "./src/gmail.ts",
+		"./gmail-effect": "./src/gmail-effect.ts"
 	},
 	"scripts": {
 		"typecheck": "tsc --noEmit"
@@ -18,6 +20,7 @@
 	"dependencies": {
 		"@react-email/components": "catalog:",
 		"@react-email/render": "catalog:",
+		"effect": "catalog:",
 		"react": "catalog:"
 	},
 	"devDependencies": {

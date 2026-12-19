@@ -1,27 +1,14 @@
-/**
- * Keyless Gmail API client for Cloudflare Workers (`oidc_tokens` binding) + Google Cloud Workload Identity
- * Federation (RFC 8693 STS token exchange → IAM Credentials `signJwt` → OAuth2 `jwt-bearer` → Gmail REST API).
- *
- * Pure Web-standard APIs (`fetch`, `crypto.getRandomValues`, `TextEncoder`, `btoa`, `URLSearchParams`): zero Node
- * dependencies, works identically across Cloudflare Workers (`workerd`), Node 26+, macOS, and Linux.
- */
-
-/** A Cloudflare Workers `oidc_tokens` binding: mints a short-lived JWT for one configured audience. */
-export interface OidcTokenBinding {
-	readonly getToken: () => Promise<string>
+/** Cloudflare holds the credentials. A binding can only issue an authenticated fetch. */
+export interface GmailBinding {
+	fetch(url: string, init: RequestInit): Promise<Response>
 }
 
-/** Workload Identity Federation route used to mint a Gmail domain-wide delegation token without static keys. */
 export interface GmailRoute {
-	readonly oidc: OidcTokenBinding
-	readonly provider: string
-	readonly account: string
+	readonly send: GmailBinding
+	readonly metadata: GmailBinding
 }
 
-/**
- * A bare email address (`local@domain`): Gmail domain-wide delegation impersonates the mailbox named in the
- * assertion's `sub`, and Google's OAuth endpoint refuses addresses carrying display names.
- */
+/** The visible From or recipient address. The managed binding selects the Workspace mailbox. */
 export type Address = `${string}@${string}`
 
 /** A file carried in a MIME message: an attachment, or an inline part referenced by an HTML `cid:` URL. */
@@ -53,30 +40,6 @@ export interface GmailMail {
 	readonly boundaryPrefix?: string
 }
 
-/** Options for sending a Gmail message through {@link sendGmailMessage}. */
-export interface SendGmailOptions {
-	/** Mailbox to impersonate in the delegation JWT `sub` claim; defaults to `mail.from`. */
-	readonly sender?: string
-	/** Existing Gmail thread ID to append the message into. */
-	readonly threadId?: string
-	/** Custom `fetch` implementation; defaults to `globalThis.fetch`. */
-	readonly fetch?: typeof globalThis.fetch
-}
-
-/**
- * Maximum lifetime of a Google JWT-bearer assertion past `iat` (seconds).
- *
- * @limitKind published
- * @owner Google OAuth 2.0 for server-to-server applications
- * @unit seconds
- * @scope one signed assertion exchanged at oauth2.googleapis.com/token
- * @constraint hard quota
- * @source https://developers.google.com/identity/protocols/oauth2/service-account#jwt-auth
- * @quote This value has a maximum of 1 hour after the issued time.
- * @verified 2026-12-03
- */
-export const ASSERTION_MAX_SECONDS = 3600
-
 /**
  * Longest base64 body line permitted by RFC 2045.
  *
@@ -90,42 +53,6 @@ export const ASSERTION_MAX_SECONDS = 3600
  * @verified 2026-12-07
  */
 export const MIME_LINE_CHARACTERS = 76
-
-/** Gmail OAuth2 scopes granted to a domain-wide delegation service account. */
-export const GMAIL_SCOPES = {
-	send: "https://www.googleapis.com/auth/gmail.send",
-	metadata: "https://www.googleapis.com/auth/gmail.metadata",
-	readonly: "https://www.googleapis.com/auth/gmail.readonly"
-} as const
-
-/**
- * Valid Gmail delegation scope grants. `gmail.metadata` is never combined with another Gmail scope: a token carrying
- * `gmail.metadata` is restricted to metadata-only access, causing Gmail to reject `q` and `format=full` even when
- * `gmail.readonly` is also present.
- */
-export const GMAIL_GRANTS = {
-	send: [GMAIL_SCOPES.send],
-	metadata: [GMAIL_SCOPES.metadata],
-	read: [GMAIL_SCOPES.readonly],
-	readAndSend: [GMAIL_SCOPES.readonly, GMAIL_SCOPES.send]
-} as const satisfies Record<string, readonly [string, ...string[]]>
-
-export type GmailGrant = keyof typeof GMAIL_GRANTS
-
-/** Builds the JWT-bearer claim set for domain-wide delegation as `sender` with `grant`'s scopes. */
-export const delegationClaims = (
-	serviceAccount: string,
-	sender: string,
-	grant: GmailGrant,
-	nowSeconds: number
-) => ({
-	iss: serviceAccount,
-	sub: sender,
-	scope: GMAIL_GRANTS[grant].join(" "),
-	aud: "https://oauth2.googleapis.com/token",
-	iat: nowSeconds,
-	exp: nowSeconds + ASSERTION_MAX_SECONDS
-})
 
 const textEncoder = new TextEncoder()
 
@@ -280,130 +207,38 @@ const requireString = (value: unknown, what: string): string => {
 	return value
 }
 
-const postJsonOrForm = async (
-	fetchImpl: typeof globalThis.fetch,
-	url: string,
-	init: Readonly<{
-		readonly form?: Readonly<Record<string, string>>
-		readonly json?: unknown
-		readonly bearer?: string
-	}>
-): Promise<Record<string, unknown>> => {
-	const headers: Record<string, string> = {
-		"content-type":
-			init.form !== undefined ? "application/x-www-form-urlencoded" : "application/json"
-	}
-	if (init.bearer !== undefined) {
-		headers["authorization"] = `Bearer ${init.bearer}`
-	}
-	const res = await fetchImpl(url, {
+const gmail = "https://gmail.googleapis.com/gmail/v1/users/me"
+
+/** Never follow redirects, retry an uncertain send or include provider response text in an error. */
+const request = async (binding: GmailBinding, path: string, init: RequestInit): Promise<Record<string, unknown>> => {
+	const response = await binding.fetch(gmail + path, { ...init, redirect: "manual" })
+	if (!response.ok) throw new Error("Gmail request refused")
+	const body: unknown = await response.json()
+	if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error("Invalid Gmail response")
+	return body as Record<string, unknown>
+}
+
+export const sendRaw = async (binding: GmailBinding, raw: string, threadId?: string) => {
+	const sent = await request(binding, "/messages/send", {
 		method: "POST",
-		headers,
-		body: init.form !== undefined ? new URLSearchParams(init.form).toString() : JSON.stringify(init.json)
+		headers: { "content-type": "application/json" },
+		body: JSON.stringify({ raw, threadId })
 	})
-	const body = (await res.json().catch(() => ({}))) as Record<string, unknown>
-	// Errors name only the endpoint and Google's error payload, never a token.
-	if (!res.ok) {
-		const parsed = new URL(url)
-		throw new Error(`${parsed.host}${parsed.pathname}: ${res.status} ${JSON.stringify(body["error"] ?? body)}`)
-	}
-	return body
-}
-
-const getJson = async (
-	fetchImpl: typeof globalThis.fetch,
-	url: string,
-	bearer: string
-): Promise<Record<string, unknown>> => {
-	const res = await fetchImpl(url, { headers: { authorization: `Bearer ${bearer}` } })
-	const body = (await res.json().catch(() => ({}))) as Record<string, unknown>
-	if (!res.ok) {
-		const parsed = new URL(url)
-		throw new Error(`${parsed.host}${parsed.pathname}: ${res.status} ${JSON.stringify(body["error"] ?? body)}`)
-	}
-	return body
-}
-
-/** Mints a short-lived Gmail OAuth2 access token acting as `sender` with `grant`'s scopes via Google WIF. */
-export const mintGmailToken = async (
-	route: GmailRoute,
-	sender: string,
-	grant: GmailGrant,
-	fetchImpl: typeof globalThis.fetch = globalThis.fetch
-): Promise<string> => {
-	const subject = await route.oidc.getToken()
-	if (typeof subject !== "string" || subject === "") {
-		throw new Error("OIDC token binding returned an empty token")
-	}
-	const sts = await postJsonOrForm(fetchImpl, "https://sts.googleapis.com/v1/token", {
-		json: {
-			grantType: "urn:ietf:params:oauth:grant-type:token-exchange",
-			audience: route.provider,
-			scope: "https://www.googleapis.com/auth/cloud-platform",
-			requestedTokenType: "urn:ietf:params:oauth:token-type:access_token",
-			subjectToken: subject,
-			subjectTokenType: "urn:ietf:params:oauth:token-type:jwt"
-		}
-	})
-	const federated = requireString(sts["access_token"], "federated token")
-	const nowSeconds = Math.floor(Date.now() / 1000)
-	const signed = await postJsonOrForm(
-		fetchImpl,
-		`https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/${route.account}:signJwt`,
-		{
-			bearer: federated,
-			json: {
-				payload: JSON.stringify(delegationClaims(route.account, sender, grant, nowSeconds))
-			}
-		}
-	)
-	const token = await postJsonOrForm(fetchImpl, "https://oauth2.googleapis.com/token", {
-		form: {
-			grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
-			assertion: requireString(signed["signedJwt"], "signed jwt")
-		}
-	})
-	return requireString(token["access_token"], "access token")
-}
-
-/** Sends a MIME message through Gmail (`users.messages.send`), returning Gmail's assigned message and thread IDs. */
-export const sendGmailMessage = async (
-	route: GmailRoute,
-	mail: GmailMail,
-	options?: SendGmailOptions
-): Promise<Readonly<{ readonly id: string; readonly threadId: string }>> => {
-	const fetchImpl = options?.fetch ?? globalThis.fetch
-	const sender = options?.sender ?? mail.from
-	const raw = encodeBase64Url(textEncoder.encode(buildMime(mail)))
-	const payload = options?.threadId !== undefined ? { raw, threadId: options.threadId } : { raw }
-	const sent = await postJsonOrForm(
-		fetchImpl,
-		"https://gmail.googleapis.com/gmail/v1/users/me/messages/send",
-		{
-			bearer: await mintGmailToken(route, sender, "send", fetchImpl),
-			json: payload
-		}
-	)
 	return {
 		id: requireString(sent["id"], "message id"),
 		threadId: requireString(sent["threadId"], "thread id")
 	}
 }
 
-/**
- * Reads a Gmail thread's metadata headers (`Subject` of the first message and every message's `Message-ID`, oldest
- * first) under `gmail.metadata` scope alone (never reads message bodies).
- */
+/** Only headers used for threading are requested from the metadata binding. */
 export const readGmailThread = async (
-	route: GmailRoute,
-	sender: string,
-	threadId: string,
-	fetchImpl: typeof globalThis.fetch = globalThis.fetch
+	binding: GmailBinding,
+	threadId: string
 ): Promise<Readonly<{ readonly subject: string; readonly ids: ReadonlyArray<string> }>> => {
-	const thread = await getJson(
-		fetchImpl,
-		`https://gmail.googleapis.com/gmail/v1/users/me/threads/${encodeURIComponent(threadId)}?format=metadata&metadataHeaders=Message-ID&metadataHeaders=Subject`,
-		await mintGmailToken(route, sender, "metadata", fetchImpl)
+	if (!threadId || threadId === "." || threadId === "..") throw new Error("Invalid Gmail thread")
+	const thread = await request(binding,
+		`/threads/${encodeURIComponent(threadId)}?format=metadata&metadataHeaders=Message-ID&metadataHeaders=Subject`,
+		{ method: "GET" }
 	)
 	const messages = Array.isArray(thread["messages"])
 		? (thread["messages"] as Array<{
@@ -421,7 +256,10 @@ export const readGmailThread = async (
 		.filter((id) => id !== "")
 	const first = messages[0]
 	if (first === undefined || ids.length === 0) {
-		throw new Error(`thread ${threadId} has no messages`)
+		throw new Error("Gmail thread has no messages")
 	}
 	return { subject: headerOf(first, "Subject"), ids }
 }
+
+export const sendGmailMessage = (binding: GmailBinding, mail: GmailMail, threadId?: string) =>
+	sendRaw(binding, encodeBase64Url(textEncoder.encode(buildMime(mail))), threadId)
